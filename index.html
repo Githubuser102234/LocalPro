@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" class="transition-colors duration-300">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -21,10 +21,19 @@
         .app-container {
             min-height: calc(100vh - 40px); /* Adjust for padding */
         }
+        /* Style for the color input box */
+        #app-color-input {
+            width: 100%;
+            height: 48px;
+            padding: 0;
+            border-radius: 0.5rem;
+            border: 1px solid #D1D5DB;
+        }
     </style>
     <script>
-        // --- TAILWIND CONFIG ---
+        // --- TAILWIND CONFIG & THEME SETUP ---
         tailwind.config = {
+            darkMode: 'class', // Enable dark mode using the 'dark' class on the html element
             theme: {
                 extend: {
                     colors: {
@@ -34,38 +43,15 @@
             }
         }
 
-        // --- LOCAL STORAGE & NOTES SETUP ---
-
+        // --- LOCAL STORAGE KEYS ---
         const NOTES_STORAGE_KEY = 'actionHub_local_notes';
-        window.notes = []; // Global store for notes
+        const THEME_KEY = 'actionHub_theme';
+        const COLOR_KEY = 'actionHub_background_color';
+        const COUNTER_KEY = 'actionHub_counter_value';
 
-        /**
-         * Loads notes from the browser's localStorage.
-         */
-        function loadNotesFromLocal() {
-            try {
-                const storedNotes = localStorage.getItem(NOTES_STORAGE_KEY);
-                window.notes = storedNotes ? JSON.parse(storedNotes) : [];
-                // Ensure unique IDs are strings for consistency (though Date.now() is unique enough)
-                window.notes.forEach(note => note.id = String(note.id));
-                window.notes.sort((a, b) => b.timestamp - a.timestamp); // Sort newest first
-            } catch (e) {
-                console.error("Error loading notes from localStorage:", e);
-                window.notes = [];
-            }
-        }
-
-        /**
-         * Saves the current notes array to localStorage.
-         */
-        function saveNotesToLocal() {
-            try {
-                localStorage.setItem(NOTES_STORAGE_KEY, JSON.stringify(window.notes));
-            } catch (e) {
-                console.error("Error saving notes to localStorage:", e);
-                showMessage("Failed to save data locally. Storage limit reached?", 'bg-red-500');
-            }
-        }
+        // --- GLOBAL STATE ---
+        window.notes = [];
+        window.counterValue = 0;
 
         // --- UTILITY FUNCTIONS ---
 
@@ -78,22 +64,70 @@
 
             messageBox.textContent = message;
             // Apply new classes and show
-            messageBox.className = `p-3 text-white text-center rounded-lg shadow-xl mb-4 w-11/12 max-w-md transition-all duration-300 ${bgColorClass}`;
+            messageBox.className = `p-3 text-white text-center rounded-xl shadow-2xl mb-4 w-11/12 max-w-md fixed top-4 left-1/2 -translate-x-1/2 z-50 text-lg font-semibold transition-all duration-300 ${bgColorClass}`;
             messageBox.classList.remove('hidden');
 
             // Automatically hide after 4 seconds
             setTimeout(() => {
-                // Add fixed position classes back before hiding to preserve transition effect
                 messageBox.classList.add('hidden');
             }, 4000);
         }
         window.showMessage = showMessage;
 
-        // --- NOTES LOGIC (LOCAL) ---
+        // --- LOCAL STORAGE: LOADING ---
+
+        /**
+         * Loads notes from the browser's localStorage.
+         */
+        function loadNotesFromLocal() {
+            try {
+                const storedNotes = localStorage.getItem(NOTES_STORAGE_KEY);
+                window.notes = storedNotes ? JSON.parse(storedNotes) : [];
+                window.notes.forEach(note => note.id = String(note.id));
+                window.notes.sort((a, b) => b.timestamp - a.timestamp);
+            } catch (e) {
+                console.error("Error loading notes from localStorage:", e);
+                window.notes = [];
+            }
+        }
+
+        /**
+         * Loads and applies theme and counter settings from localStorage.
+         */
+        function loadSettingsAndApply() {
+            // Load Theme
+            const savedTheme = localStorage.getItem(THEME_KEY);
+            if (savedTheme === 'dark') {
+                document.documentElement.classList.add('dark');
+            } else {
+                document.documentElement.classList.remove('dark');
+            }
+
+            // Load Color
+            const savedColor = localStorage.getItem(COLOR_KEY);
+            document.body.style.backgroundColor = savedColor || '#f3f4f6'; // Default Tailwind 'gray-100'
+
+            // Load Counter
+            const savedCounter = localStorage.getItem(COUNTER_KEY);
+            window.counterValue = parseInt(savedCounter, 10) || 0;
+        }
+
+        /**
+         * Saves the current notes array to localStorage.
+         */
+        function saveNotesToLocal() {
+            try {
+                localStorage.setItem(NOTES_STORAGE_KEY, JSON.stringify(window.notes));
+            } catch (e) {
+                console.error("Error saving notes to localStorage:", e);
+                showMessage("Failed to save notes locally. Storage limit reached?", 'bg-red-500');
+            }
+        }
+
+        // --- NOTES LOGIC (CRUD & IMPORT) ---
 
         /**
          * Saves a new note locally.
-         * @param {string} content - The note text.
          */
         function saveNote(content) {
             const noteInput = document.getElementById('note-input');
@@ -106,24 +140,22 @@
 
             const now = Date.now();
             const noteData = {
-                id: String(now), // Use timestamp as a simple unique ID
+                id: String(now),
                 content: contentValue,
                 timestamp: now,
             };
 
-            // Add new note to the start of the array
             window.notes.unshift(noteData);
             saveNotesToLocal();
-            showMessage("Note saved successfully! Data is stored locally in your browser.", 'bg-green-600');
+            showMessage("Note saved successfully!", 'bg-green-600');
 
-            if (noteInput) noteInput.value = ''; // Clear input for new note
-            renderNotesList(); // Update UI
+            if (noteInput) noteInput.value = '';
+            renderNotesList();
         }
         window.saveNote = saveNote;
 
         /**
          * Deletes a note by ID locally.
-         * @param {string} noteId - The ID of the note to delete.
          */
         function deleteNote(noteId) {
             window.notes = window.notes.filter(note => note.id !== noteId);
@@ -138,6 +170,7 @@
          */
         function exportNotes() {
             const exportableNotes = window.notes.map(n => ({
+                id: n.id,
                 date: new Date(n.timestamp).toLocaleString(),
                 content: n.content
             }));
@@ -155,46 +188,168 @@
         }
         window.exportNotes = exportNotes;
 
-        // --- ROUTING / UI LOGIC ---
+        /**
+         * Handles the file selection and import of notes from a JSON file.
+         */
+        function importNotes(event) {
+            const file = event.target.files[0];
+            if (!file) return;
+
+            const reader = new FileReader();
+            reader.onload = (e) => {
+                try {
+                    const importedData = JSON.parse(e.target.result);
+                    let importedCount = 0;
+                    let newNotes = [];
+
+                    // Basic validation: must be an array
+                    if (!Array.isArray(importedData)) {
+                        showMessage("Import failed: JSON structure is not an array.", 'bg-red-500');
+                        return;
+                    }
+
+                    importedData.forEach(item => {
+                        // Check if it has the required structure (content property)
+                        if (item && item.content && typeof item.content === 'string') {
+                            newNotes.push({
+                                id: String(Date.now() + importedCount), // Assign new unique ID
+                                content: item.content,
+                                timestamp: Date.now() + importedCount, // Assign new timestamp
+                            });
+                            importedCount++;
+                        }
+                    });
+
+                    if (importedCount > 0) {
+                        window.notes = [...newNotes, ...window.notes]; // Add new notes to the top
+                        saveNotesToLocal();
+                        showMessage(`Successfully imported ${importedCount} note(s)!`, 'bg-green-600');
+                        renderNotesList();
+                    } else {
+                        showMessage("No valid notes found in the JSON file.", 'bg-yellow-500');
+                    }
+
+                } catch (error) {
+                    console.error("Error importing JSON:", error);
+                    showMessage("Import failed: File is not a valid JSON format.", 'bg-red-500');
+                }
+            };
+            reader.readAsText(file);
+            // Clear the file input so the same file can be selected again if needed
+            event.target.value = null;
+        }
+        window.importNotes = importNotes;
 
         /**
-         * Returns the current page based on the URL query parameter.
+         * Trigger the hidden file input click.
          */
+        function triggerImport() {
+            document.getElementById('file-input-notes').click();
+        }
+        window.triggerImport = triggerImport;
+
+
+        // --- FUNCTIONAL SETTINGS LOGIC ---
+
+        /**
+         * Toggles the dark/light theme and saves preference.
+         */
+        function toggleTheme() {
+            const isDarkMode = document.documentElement.classList.toggle('dark');
+            const theme = isDarkMode ? 'dark' : 'light';
+            localStorage.setItem(THEME_KEY, theme);
+            const message = isDarkMode ? 'Dark theme enabled.' : 'Light theme enabled.';
+            showMessage(message, isDarkMode ? 'bg-gray-800' : 'bg-blue-500');
+        }
+        window.toggleTheme = toggleTheme;
+
+        /**
+         * Changes the body background color and saves it.
+         */
+        function changeBackgroundColor(color) {
+            document.body.style.backgroundColor = color;
+            localStorage.setItem(COLOR_KEY, color);
+            showMessage(`Background color set to ${color}.`, 'bg-primary-blue');
+        }
+        window.changeBackgroundColor = changeBackgroundColor;
+
+        /**
+         * Resets the body background color to default.
+         */
+        function resetBackgroundColor() {
+            document.body.style.backgroundColor = '#f3f4f6'; // Default
+            localStorage.removeItem(COLOR_KEY);
+            showMessage("Background color reset.", 'bg-yellow-500');
+            // If the color picker is active, update its value
+            const colorInput = document.getElementById('app-color-input');
+            if (colorInput) colorInput.value = '#f3f4f6';
+        }
+        window.resetBackgroundColor = resetBackgroundColor;
+
+
+        // --- COUNTER LOGIC ---
+
+        /**
+         * Updates the counter value, saves it, and updates the display.
+         */
+        function updateCounter(delta) {
+            window.counterValue += delta;
+            localStorage.setItem(COUNTER_KEY, window.counterValue);
+
+            const display = document.getElementById('counter-display');
+            if (display) display.textContent = window.counterValue;
+        }
+        window.updateCounter = updateCounter;
+
+        /**
+         * Resets the counter value to zero.
+         */
+        function resetCounter() {
+            window.counterValue = 0;
+            localStorage.setItem(COUNTER_KEY, 0);
+            renderCounterPage(document.getElementById('app-content'));
+            showMessage("Counter reset to 0.", 'bg-yellow-600');
+        }
+        window.resetCounter = resetCounter;
+
+
+        // --- ROUTING / UI LOGIC ---
+
         function getRoutePage() {
             const params = new URLSearchParams(window.location.search);
             return params.get('page') || 'home';
         }
 
-        /**
-         * Changes the application route.
-         */
         function navigate(page) {
+            if (getRoutePage() === page) return; // Prevent unnecessary pushState
             const newUrl = window.location.origin + window.location.pathname + (page === 'home' ? '' : `?page=${page}`);
             history.pushState({ page: page }, '', newUrl);
             handleRoute();
         }
         window.navigate = navigate;
 
-        /**
-         * Handles the current route and renders the appropriate page content.
-         */
         function handleRoute() {
             const page = getRoutePage();
             const contentDiv = document.getElementById('app-content');
             if (!contentDiv) return;
 
-            // Reset dropdown selection to placeholder
             const select = document.getElementById('action-select');
-            if (select) select.value = '';
+            if (select) select.value = page; // Set dropdown to current page
 
-            contentDiv.innerHTML = ''; // Clear content
+            contentDiv.innerHTML = '';
 
             switch (page) {
                 case 'notes':
                     renderNotesPage(contentDiv);
                     break;
-                case 'settings':
-                    renderSettingsPage(contentDiv);
+                case 'counter':
+                    renderCounterPage(contentDiv);
+                    break;
+                case 'color-tool':
+                    renderColorToolPage(contentDiv);
+                    break;
+                case 'utilities':
+                    renderUtilitiesPage(contentDiv);
                     break;
                 case 'about':
                     renderAboutPage(contentDiv);
@@ -211,16 +366,16 @@
 
         function renderHomePage(container) {
             container.innerHTML = `
-                <div class="p-6 bg-white shadow-2xl rounded-xl mt-8 w-full max-w-lg mx-auto">
-                    <h2 class="text-3xl font-extrabold text-gray-900 mb-4">Welcome to the Action Hub</h2>
-                    <p class="text-gray-600 mb-6">
-                        This is a single-file application. Use the **native dropdown menu** above to navigate between features.
+                <div class="p-6 bg-white dark:bg-gray-800 shadow-2xl rounded-xl mt-8 w-full max-w-lg mx-auto transition-colors duration-300">
+                    <h2 class="text-3xl font-extrabold text-gray-900 dark:text-white mb-4">Welcome to the Action Hub</h2>
+                    <p class="text-gray-600 dark:text-gray-300 mb-6">
+                        Use the **native dropdown menu** above to access different functional, local features.
                     </p>
-                    <p class="p-3 bg-yellow-100 text-yellow-800 rounded-lg border border-yellow-300">
-                        ⚠️ **Note:** All data is saved 100% locally using your browser's **Local Storage**. It will persist across reloads but may be cleared if you clear browser data.
+                    <p class="p-3 bg-yellow-100 dark:bg-yellow-900 text-yellow-800 dark:text-yellow-200 rounded-lg border border-yellow-300 dark:border-yellow-700 text-sm">
+                        ✅ All data (notes, color, counter, theme) is saved 100% locally using your browser's **Local Storage**.
                     </p>
                     <button onclick="navigate('notes')" class="mt-6 w-full px-4 py-3 bg-blue-500 hover:bg-blue-600 text-white font-medium rounded-xl transition duration-200 shadow-md">
-                        Go to Notes
+                        Go to Local Notes
                     </button>
                 </div>
             `;
@@ -228,76 +383,142 @@
 
         function renderNotesPage(container) {
              container.innerHTML = `
-                <div class="w-full max-w-2xl mx-auto p-4 bg-white shadow-2xl rounded-xl mt-8">
-                    <h2 class="text-3xl font-extrabold text-gray-900 mb-6 border-b pb-2 border-gray-200">✍️ Local Notes System</h2>
+                <div class="w-full max-w-2xl mx-auto p-4 bg-white dark:bg-gray-800 shadow-2xl rounded-xl mt-8 transition-colors duration-300">
+                    <h2 class="text-3xl font-extrabold text-gray-900 dark:text-white mb-6 border-b pb-2 border-gray-200 dark:border-gray-700">✍️ Local Notes System</h2>
+
+                    <!-- Hidden file input for import -->
+                    <input type="file" id="file-input-notes" accept=".json" onchange="importNotes(event)" class="hidden">
 
                     <!-- New Note Input -->
-                    <div class="mb-8 p-4 bg-gray-50 rounded-lg shadow-inner">
-                        <textarea id="note-input" rows="4" class="w-full p-3 border border-gray-300 rounded-lg focus:ring-blue-500 focus:border-blue-500" placeholder="Write a new note here..."></textarea>
+                    <div class="mb-8 p-4 bg-gray-50 dark:bg-gray-700 rounded-lg shadow-inner">
+                        <textarea id="note-input" rows="4" class="w-full p-3 border border-gray-300 dark:border-gray-600 rounded-lg focus:ring-blue-500 focus:border-blue-500 dark:bg-gray-600 dark:text-white" placeholder="Write a new note here..."></textarea>
                         <div class="flex flex-col sm:flex-row justify-between items-center mt-3 space-y-2 sm:space-y-0 sm:space-x-4">
                             <button onclick="saveNote()" class="w-full sm:w-auto px-5 py-2 bg-green-600 hover:bg-green-700 text-white font-semibold rounded-xl shadow-md transition duration-200">
-                                Save Note Locally
+                                Save Note
                             </button>
-                            <button onclick="exportNotes()" class="w-full sm:w-auto px-5 py-2 bg-indigo-600 hover:bg-indigo-700 text-white font-semibold rounded-xl shadow-md transition duration-200">
-                                Export Notes (.json)
-                            </button>
+                            <div class="flex space-x-4 w-full sm:w-auto">
+                                <button onclick="triggerImport()" class="w-1/2 sm:w-auto px-5 py-2 bg-yellow-600 hover:bg-yellow-700 text-white font-semibold rounded-xl shadow-md transition duration-200">
+                                    Import JSON
+                                </button>
+                                <button onclick="exportNotes()" class="w-1/2 sm:w-auto px-5 py-2 bg-indigo-600 hover:bg-indigo-700 text-white font-semibold rounded-xl shadow-md transition duration-200">
+                                    Export JSON
+                                </button>
+                            </div>
                         </div>
                     </div>
 
                     <!-- Notes List -->
-                    <h3 class="text-xl font-bold text-gray-800 mb-4">Saved Notes (${window.notes.length})</h3>
+                    <h3 class="text-xl font-bold text-gray-800 dark:text-gray-100 mb-4">Saved Notes (${window.notes.length})</h3>
                     <div id="notes-list" class="space-y-4">
                         <!-- Notes will be rendered here -->
                     </div>
-                     ${window.notes.length === 0 ? '<p class="text-center text-gray-500 italic p-4">No notes found. Start writing!</p>' : ''}
+                     ${window.notes.length === 0 ? '<p class="text-center text-gray-500 dark:text-gray-400 italic p-4">No notes found. Start writing!</p>' : ''}
                 </div>
             `;
             renderNotesList();
         }
-        window.renderNotesPage = renderNotesPage;
 
-        /**
-         * Renders the list of notes dynamically.
-         */
         function renderNotesList() {
             const notesListDiv = document.getElementById('notes-list');
             if (!notesListDiv || getRoutePage() !== 'notes') return;
 
-            // Re-sort before rendering just in case
             window.notes.sort((a, b) => b.timestamp - a.timestamp);
 
             notesListDiv.innerHTML = window.notes.map(note => `
-                <div class="note-item p-4 bg-gray-100 rounded-xl shadow-sm flex justify-between items-start border-l-4 border-primary-blue">
+                <div class="note-item p-4 bg-gray-100 dark:bg-gray-700 rounded-xl shadow-sm flex justify-between items-start border-l-4 border-primary-blue transition-colors duration-300">
                     <div>
-                        <p class="text-gray-800 whitespace-pre-wrap">${note.content}</p>
-                        <p class="text-xs text-gray-500 mt-2">
+                        <p class="text-gray-800 dark:text-gray-100 whitespace-pre-wrap">${note.content}</p>
+                        <p class="text-xs text-gray-500 dark:text-gray-400 mt-2">
                             Saved: ${new Date(note.timestamp).toLocaleString()}
                         </p>
                     </div>
-                    <button onclick="deleteNote('${note.id}')" class="flex-shrink-0 ml-4 p-2 text-sm text-red-500 hover:text-red-700 transition duration-150 rounded-full hover:bg-red-100">
+                    <button onclick="deleteNote('${note.id}')" class="flex-shrink-0 ml-4 p-2 text-sm text-red-500 hover:text-red-700 transition duration-150 rounded-full hover:bg-red-100 dark:hover:bg-red-900">
                         <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>
                     </button>
                 </div>
             `).join('');
         }
-        window.renderNotesList = renderNotesList;
 
-        function renderSettingsPage(container) {
+        function renderCounterPage(container) {
             container.innerHTML = `
-                <div class="p-6 bg-white shadow-2xl rounded-xl mt-8 w-full max-w-lg mx-auto">
-                    <h2 class="text-3xl font-extrabold text-gray-900 mb-4">⚙️ App Utilities</h2>
-                    <p class="text-gray-600 mb-6">
-                        These actions demonstrate simple browser-based features.
+                <div class="p-6 bg-white dark:bg-gray-800 shadow-2xl rounded-xl mt-8 w-full max-w-lg mx-auto text-center transition-colors duration-300">
+                    <h2 class="text-3xl font-extrabold text-gray-900 dark:text-white mb-6">🔢 Local Click Counter</h2>
+                    <p class="text-gray-600 dark:text-gray-300 mb-4">
+                        The current count is persisted in your browser's local storage.
                     </p>
-                    <div class="space-y-3">
-                        <button onclick="window.location.reload()" class="w-full px-4 py-2 bg-red-500 hover:bg-red-600 text-white font-medium rounded-lg transition duration-200 shadow-md">
-                            Force Page Refresh
+
+                    <div class="text-8xl font-black mb-8 text-primary-blue dark:text-blue-400" id="counter-display">${window.counterValue}</div>
+
+                    <div class="flex space-x-4 mb-6">
+                        <button onclick="updateCounter(-1)" class="flex-1 text-4xl py-3 bg-red-500 hover:bg-red-600 text-white font-bold rounded-xl shadow-lg transition duration-200">
+                            -1
                         </button>
-                        <button onclick="showMessage('Theme toggled to dark mode (Simulated)!', 'bg-gray-800')" class="w-full px-4 py-2 bg-gray-700 hover:bg-gray-800 text-white font-medium rounded-lg transition duration-200 shadow-md">
-                            Toggle Dark/Light Theme (Simulated)
+                        <button onclick="updateCounter(1)" class="flex-1 text-4xl py-3 bg-green-500 hover:bg-green-600 text-white font-bold rounded-xl shadow-lg transition duration-200">
+                            +1
                         </button>
-                        <button onclick="localStorage.removeItem(NOTES_STORAGE_KEY); window.notes = []; renderNotesList(); showMessage('Local Notes Data Cleared!', 'bg-red-700'); navigate('home');" class="w-full px-4 py-2 bg-yellow-600 hover:bg-yellow-700 text-white font-medium rounded-lg transition duration-200 shadow-md">
+                    </div>
+
+                    <button onclick="resetCounter()" class="w-full py-2 bg-yellow-500 hover:bg-yellow-600 text-white font-medium rounded-xl transition duration-200 shadow-md">
+                        Reset Counter
+                    </button>
+                </div>
+            `;
+        }
+
+
+        function renderColorToolPage(container) {
+            const savedColor = localStorage.getItem(COLOR_KEY) || '#f3f4f6'; // Default 'gray-100'
+
+            container.innerHTML = `
+                <div class="p-6 bg-white dark:bg-gray-800 shadow-2xl rounded-xl mt-8 w-full max-w-lg mx-auto text-center transition-colors duration-300">
+                    <h2 class="text-3xl font-extrabold text-gray-900 dark:text-white mb-6">🎨 Background Color Tool</h2>
+                    <p class="text-gray-600 dark:text-gray-300 mb-4">
+                        Select a color to set the entire application background. This setting is saved locally.
+                    </p>
+
+                    <div class="flex flex-col items-center justify-center space-y-4 mb-8">
+                        <input type="color" id="app-color-input" value="${savedColor}"
+                                oninput="changeBackgroundColor(this.value)"
+                                class="rounded-xl overflow-hidden cursor-pointer" />
+
+                        <div class="text-xl font-mono text-gray-700 dark:text-gray-300">Current Color: <span id="color-value-display">${savedColor}</span></div>
+                    </div>
+
+                    <button onclick="resetBackgroundColor()" class="w-full py-3 bg-indigo-500 hover:bg-indigo-600 text-white font-medium rounded-xl transition duration-200 shadow-md">
+                        Reset Background Color
+                    </button>
+                </div>
+            `;
+            // Add listener to update hex value display dynamically
+            document.getElementById('app-color-input').addEventListener('input', (e) => {
+                document.getElementById('color-value-display').textContent = e.target.value;
+            });
+        }
+
+
+        function renderUtilitiesPage(container) {
+            const isDarkMode = document.documentElement.classList.contains('dark');
+            const themeButtonText = isDarkMode ? 'Switch to Light Theme' : 'Switch to Dark Theme';
+
+            container.innerHTML = `
+                <div class="p-6 bg-white dark:bg-gray-800 shadow-2xl rounded-xl mt-8 w-full max-w-lg mx-auto transition-colors duration-300">
+                    <h2 class="text-3xl font-extrabold text-gray-900 dark:text-white mb-6 border-b pb-2 border-gray-200 dark:border-gray-700">⚙️ App Utilities & Settings</h2>
+
+                    <div class="space-y-4">
+                        <p class="text-gray-600 dark:text-gray-300 font-semibold">Theme Management:</p>
+                        <button onclick="toggleTheme()" class="w-full px-4 py-3 bg-gray-700 hover:bg-gray-800 dark:bg-yellow-500 dark:hover:bg-yellow-600 text-white dark:text-gray-900 font-medium rounded-xl transition duration-200 shadow-md">
+                            ${themeButtonText}
+                        </button>
+
+                        <p class="pt-4 text-gray-600 dark:text-gray-300 font-semibold border-t border-gray-200 dark:border-gray-700">Data & Maintenance:</p>
+                        <button onclick="resetCounter()" class="w-full px-4 py-3 bg-blue-500 hover:bg-blue-600 text-white font-medium rounded-xl transition duration-200 shadow-md">
+                            Reset Counter Data
+                        </button>
+                        <button onclick="localStorage.removeItem(NOTES_STORAGE_KEY); window.notes = []; renderNotesList(); showMessage('Local Notes Data Cleared!', 'bg-red-700'); navigate('home');" class="w-full px-4 py-3 bg-red-600 hover:bg-red-700 text-white font-medium rounded-xl transition duration-200 shadow-md">
                             🚨 Clear ALL Local Notes Data
+                        </button>
+                         <button onclick="window.location.reload()" class="w-full px-4 py-3 bg-green-600 hover:bg-green-700 text-white font-medium rounded-xl transition duration-200 shadow-md">
+                            Force Page Refresh
                         </button>
                     </div>
                 </div>
@@ -306,41 +527,35 @@
 
         function renderAboutPage(container) {
             container.innerHTML = `
-                <div class="p-6 bg-white shadow-2xl rounded-xl mt-8 w-full max-w-lg mx-auto">
-                    <h2 class="text-3xl font-extrabold text-gray-900 mb-4">ℹ️ About This Local App</h2>
-                    <p class="text-gray-600">
-                        This application is a self-contained, single-file web app demonstrating client-side routing and local data persistence via the browser's **Local Storage** feature.
+                <div class="p-6 bg-white dark:bg-gray-800 shadow-2xl rounded-xl mt-8 w-full max-w-lg mx-auto transition-colors duration-300">
+                    <h2 class="text-3xl font-extrabold text-gray-900 dark:text-white mb-4">ℹ️ About This Local App</h2>
+                    <p class="text-gray-600 dark:text-gray-300">
+                        This application is a self-contained, single-file web app demonstrating client-side routing, local data persistence, and functional interactive features using **HTML, Tailwind CSS, and vanilla JavaScript**.
                     </p>
-                    <div class="mt-4 p-3 bg-blue-50 rounded-lg">
-                        <p class="text-sm font-semibold text-blue-800">
-                            Current Page: <span class="text-blue-600" id="current-page-display">Home</span>
-                        </p>
-                    </div>
                 </div>
             `;
-            const display = document.getElementById('current-page-display');
-            if (display) display.textContent = getRoutePage().toUpperCase();
         }
 
 
         // --- APPLICATION START ---
         window.onload = function() {
-            loadNotesFromLocal(); // Load data before routing
-            handleRoute();
+            loadSettingsAndApply(); // Apply theme, color, and load counter
+            loadNotesFromLocal(); // Load notes
+            handleRoute(); // Start routing/rendering
         };
 
     </script>
 </head>
-<body class="bg-gray-100 min-h-screen p-4 flex flex-col items-center transition-colors duration-300">
+<body class="min-h-screen p-4 flex flex-col items-center transition-colors duration-300">
 
-    <!-- Status Message Box (Fixed position for better mobile visibility) -->
-    <div id="message-box" class="hidden fixed top-4 left-1/2 -translate-x-1/2 z-50 w-11/12 max-w-md rounded-xl text-lg font-semibold shadow-2xl transition-all duration-300"></div>
+    <!-- Status Message Box -->
+    <div id="message-box" class="hidden"></div>
 
     <div class="app-container w-full max-w-4xl mx-auto flex flex-col items-center">
 
         <!-- Header / Navigation Dropdown -->
         <header class="w-full max-w-sm mb-8">
-            <h1 class="text-2xl font-bold text-center text-gray-800 mb-4">Action Hub</h1>
+            <h1 class="text-2xl font-bold text-center text-gray-800 dark:text-gray-100 mb-4 transition-colors duration-300">Action Hub</h1>
             <div class="relative">
                 <!-- Native Select Dropdown for Navigation -->
                 <select
@@ -353,8 +568,10 @@
 
                     <!-- Navigation Options -->
                     <option value="home">🏠 Home Dashboard</option>
-                    <option value="notes">✍️ Notes (Local Storage)</option>
-                    <option value="settings">⚙️ App Utilities</option>
+                    <option value="notes">✍️ Notes (Local Storage & Import/Export)</option>
+                    <option value="counter">🔢 Click Counter</option>
+                    <option value="color-tool">🎨 Background Color Tool</option>
+                    <option value="utilities">⚙️ App Utilities & Settings</option>
                     <option value="about">ℹ️ About This App</option>
 
                 </select>
