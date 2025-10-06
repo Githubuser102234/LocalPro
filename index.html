@@ -1,0 +1,374 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Local Action Hub Application</title>
+    <!-- Load Tailwind CSS from CDN -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        /* Apply Inter font family and system styles */
+        :root {
+            font-family: 'Inter', sans-serif;
+        }
+        .native-select {
+            /* Hide default OS dropdown arrow for a cleaner button look */
+            appearance: none;
+            -webkit-appearance: none;
+            -moz-appearance: none;
+            cursor: pointer;
+        }
+        .app-container {
+            min-height: calc(100vh - 40px); /* Adjust for padding */
+        }
+    </style>
+    <script>
+        // --- TAILWIND CONFIG ---
+        tailwind.config = {
+            theme: {
+                extend: {
+                    colors: {
+                        'primary-blue': '#3B82F6',
+                    }
+                }
+            }
+        }
+
+        // --- LOCAL STORAGE & NOTES SETUP ---
+
+        const NOTES_STORAGE_KEY = 'actionHub_local_notes';
+        window.notes = []; // Global store for notes
+
+        /**
+         * Loads notes from the browser's localStorage.
+         */
+        function loadNotesFromLocal() {
+            try {
+                const storedNotes = localStorage.getItem(NOTES_STORAGE_KEY);
+                window.notes = storedNotes ? JSON.parse(storedNotes) : [];
+                // Ensure unique IDs are strings for consistency (though Date.now() is unique enough)
+                window.notes.forEach(note => note.id = String(note.id));
+                window.notes.sort((a, b) => b.timestamp - a.timestamp); // Sort newest first
+            } catch (e) {
+                console.error("Error loading notes from localStorage:", e);
+                window.notes = [];
+            }
+        }
+
+        /**
+         * Saves the current notes array to localStorage.
+         */
+        function saveNotesToLocal() {
+            try {
+                localStorage.setItem(NOTES_STORAGE_KEY, JSON.stringify(window.notes));
+            } catch (e) {
+                console.error("Error saving notes to localStorage:", e);
+                showMessage("Failed to save data locally. Storage limit reached?", 'bg-red-500');
+            }
+        }
+
+        // --- UTILITY FUNCTIONS ---
+
+        /**
+         * Shows a temporary message at the top of the screen.
+         */
+        function showMessage(message, bgColorClass) {
+            const messageBox = document.getElementById('message-box');
+            if (!messageBox) return;
+
+            messageBox.textContent = message;
+            // Apply new classes and show
+            messageBox.className = `p-3 text-white text-center rounded-lg shadow-xl mb-4 w-11/12 max-w-md transition-all duration-300 ${bgColorClass}`;
+            messageBox.classList.remove('hidden');
+
+            // Automatically hide after 4 seconds
+            setTimeout(() => {
+                // Add fixed position classes back before hiding to preserve transition effect
+                messageBox.classList.add('hidden');
+            }, 4000);
+        }
+        window.showMessage = showMessage;
+
+        // --- NOTES LOGIC (LOCAL) ---
+
+        /**
+         * Saves a new note locally.
+         * @param {string} content - The note text.
+         */
+        function saveNote(content) {
+            const noteInput = document.getElementById('note-input');
+            const contentValue = (noteInput ? noteInput.value : content || '').trim();
+
+            if (!contentValue) {
+                showMessage("Note cannot be empty.", 'bg-yellow-500');
+                return;
+            }
+
+            const now = Date.now();
+            const noteData = {
+                id: String(now), // Use timestamp as a simple unique ID
+                content: contentValue,
+                timestamp: now,
+            };
+
+            // Add new note to the start of the array
+            window.notes.unshift(noteData);
+            saveNotesToLocal();
+            showMessage("Note saved successfully! Data is stored locally in your browser.", 'bg-green-600');
+
+            if (noteInput) noteInput.value = ''; // Clear input for new note
+            renderNotesList(); // Update UI
+        }
+        window.saveNote = saveNote;
+
+        /**
+         * Deletes a note by ID locally.
+         * @param {string} noteId - The ID of the note to delete.
+         */
+        function deleteNote(noteId) {
+            window.notes = window.notes.filter(note => note.id !== noteId);
+            saveNotesToLocal();
+            showMessage("Note deleted.", 'bg-green-500');
+            renderNotesList();
+        }
+        window.deleteNote = deleteNote;
+
+        /**
+         * Downloads all current notes as a JSON file.
+         */
+        function exportNotes() {
+            const exportableNotes = window.notes.map(n => ({
+                date: new Date(n.timestamp).toLocaleString(),
+                content: n.content
+            }));
+
+            const dataStr = JSON.stringify(exportableNotes, null, 2);
+            const dataUri = 'data:application/json;charset=utf-8,'+ encodeURIComponent(dataStr);
+
+            const exportFileDefaultName = 'local_notes_export.json';
+            const linkElement = document.createElement('a');
+            linkElement.setAttribute('href', dataUri);
+            linkElement.setAttribute('download', exportFileDefaultName);
+            linkElement.click();
+
+            showMessage("Notes exported as JSON.", 'bg-blue-500');
+        }
+        window.exportNotes = exportNotes;
+
+        // --- ROUTING / UI LOGIC ---
+
+        /**
+         * Returns the current page based on the URL query parameter.
+         */
+        function getRoutePage() {
+            const params = new URLSearchParams(window.location.search);
+            return params.get('page') || 'home';
+        }
+
+        /**
+         * Changes the application route.
+         */
+        function navigate(page) {
+            const newUrl = window.location.origin + window.location.pathname + (page === 'home' ? '' : `?page=${page}`);
+            history.pushState({ page: page }, '', newUrl);
+            handleRoute();
+        }
+        window.navigate = navigate;
+
+        /**
+         * Handles the current route and renders the appropriate page content.
+         */
+        function handleRoute() {
+            const page = getRoutePage();
+            const contentDiv = document.getElementById('app-content');
+            if (!contentDiv) return;
+
+            // Reset dropdown selection to placeholder
+            const select = document.getElementById('action-select');
+            if (select) select.value = '';
+
+            contentDiv.innerHTML = ''; // Clear content
+
+            switch (page) {
+                case 'notes':
+                    renderNotesPage(contentDiv);
+                    break;
+                case 'settings':
+                    renderSettingsPage(contentDiv);
+                    break;
+                case 'about':
+                    renderAboutPage(contentDiv);
+                    break;
+                case 'home':
+                default:
+                    renderHomePage(contentDiv);
+                    break;
+            }
+        }
+        window.addEventListener('popstate', handleRoute);
+
+        // --- PAGE RENDERING FUNCTIONS ---
+
+        function renderHomePage(container) {
+            container.innerHTML = `
+                <div class="p-6 bg-white shadow-2xl rounded-xl mt-8 w-full max-w-lg mx-auto">
+                    <h2 class="text-3xl font-extrabold text-gray-900 mb-4">Welcome to the Action Hub</h2>
+                    <p class="text-gray-600 mb-6">
+                        This is a single-file application. Use the **native dropdown menu** above to navigate between features.
+                    </p>
+                    <p class="p-3 bg-yellow-100 text-yellow-800 rounded-lg border border-yellow-300">
+                        ⚠️ **Note:** All data is saved 100% locally using your browser's **Local Storage**. It will persist across reloads but may be cleared if you clear browser data.
+                    </p>
+                    <button onclick="navigate('notes')" class="mt-6 w-full px-4 py-3 bg-blue-500 hover:bg-blue-600 text-white font-medium rounded-xl transition duration-200 shadow-md">
+                        Go to Notes
+                    </button>
+                </div>
+            `;
+        }
+
+        function renderNotesPage(container) {
+             container.innerHTML = `
+                <div class="w-full max-w-2xl mx-auto p-4 bg-white shadow-2xl rounded-xl mt-8">
+                    <h2 class="text-3xl font-extrabold text-gray-900 mb-6 border-b pb-2 border-gray-200">✍️ Local Notes System</h2>
+
+                    <!-- New Note Input -->
+                    <div class="mb-8 p-4 bg-gray-50 rounded-lg shadow-inner">
+                        <textarea id="note-input" rows="4" class="w-full p-3 border border-gray-300 rounded-lg focus:ring-blue-500 focus:border-blue-500" placeholder="Write a new note here..."></textarea>
+                        <div class="flex flex-col sm:flex-row justify-between items-center mt-3 space-y-2 sm:space-y-0 sm:space-x-4">
+                            <button onclick="saveNote()" class="w-full sm:w-auto px-5 py-2 bg-green-600 hover:bg-green-700 text-white font-semibold rounded-xl shadow-md transition duration-200">
+                                Save Note Locally
+                            </button>
+                            <button onclick="exportNotes()" class="w-full sm:w-auto px-5 py-2 bg-indigo-600 hover:bg-indigo-700 text-white font-semibold rounded-xl shadow-md transition duration-200">
+                                Export Notes (.json)
+                            </button>
+                        </div>
+                    </div>
+
+                    <!-- Notes List -->
+                    <h3 class="text-xl font-bold text-gray-800 mb-4">Saved Notes (${window.notes.length})</h3>
+                    <div id="notes-list" class="space-y-4">
+                        <!-- Notes will be rendered here -->
+                    </div>
+                     ${window.notes.length === 0 ? '<p class="text-center text-gray-500 italic p-4">No notes found. Start writing!</p>' : ''}
+                </div>
+            `;
+            renderNotesList();
+        }
+        window.renderNotesPage = renderNotesPage;
+
+        /**
+         * Renders the list of notes dynamically.
+         */
+        function renderNotesList() {
+            const notesListDiv = document.getElementById('notes-list');
+            if (!notesListDiv || getRoutePage() !== 'notes') return;
+
+            // Re-sort before rendering just in case
+            window.notes.sort((a, b) => b.timestamp - a.timestamp);
+
+            notesListDiv.innerHTML = window.notes.map(note => `
+                <div class="note-item p-4 bg-gray-100 rounded-xl shadow-sm flex justify-between items-start border-l-4 border-primary-blue">
+                    <div>
+                        <p class="text-gray-800 whitespace-pre-wrap">${note.content}</p>
+                        <p class="text-xs text-gray-500 mt-2">
+                            Saved: ${new Date(note.timestamp).toLocaleString()}
+                        </p>
+                    </div>
+                    <button onclick="deleteNote('${note.id}')" class="flex-shrink-0 ml-4 p-2 text-sm text-red-500 hover:text-red-700 transition duration-150 rounded-full hover:bg-red-100">
+                        <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>
+                    </button>
+                </div>
+            `).join('');
+        }
+        window.renderNotesList = renderNotesList;
+
+        function renderSettingsPage(container) {
+            container.innerHTML = `
+                <div class="p-6 bg-white shadow-2xl rounded-xl mt-8 w-full max-w-lg mx-auto">
+                    <h2 class="text-3xl font-extrabold text-gray-900 mb-4">⚙️ App Utilities</h2>
+                    <p class="text-gray-600 mb-6">
+                        These actions demonstrate simple browser-based features.
+                    </p>
+                    <div class="space-y-3">
+                        <button onclick="window.location.reload()" class="w-full px-4 py-2 bg-red-500 hover:bg-red-600 text-white font-medium rounded-lg transition duration-200 shadow-md">
+                            Force Page Refresh
+                        </button>
+                        <button onclick="showMessage('Theme toggled to dark mode (Simulated)!', 'bg-gray-800')" class="w-full px-4 py-2 bg-gray-700 hover:bg-gray-800 text-white font-medium rounded-lg transition duration-200 shadow-md">
+                            Toggle Dark/Light Theme (Simulated)
+                        </button>
+                        <button onclick="localStorage.removeItem(NOTES_STORAGE_KEY); window.notes = []; renderNotesList(); showMessage('Local Notes Data Cleared!', 'bg-red-700'); navigate('home');" class="w-full px-4 py-2 bg-yellow-600 hover:bg-yellow-700 text-white font-medium rounded-lg transition duration-200 shadow-md">
+                            🚨 Clear ALL Local Notes Data
+                        </button>
+                    </div>
+                </div>
+            `;
+        }
+
+        function renderAboutPage(container) {
+            container.innerHTML = `
+                <div class="p-6 bg-white shadow-2xl rounded-xl mt-8 w-full max-w-lg mx-auto">
+                    <h2 class="text-3xl font-extrabold text-gray-900 mb-4">ℹ️ About This Local App</h2>
+                    <p class="text-gray-600">
+                        This application is a self-contained, single-file web app demonstrating client-side routing and local data persistence via the browser's **Local Storage** feature.
+                    </p>
+                    <div class="mt-4 p-3 bg-blue-50 rounded-lg">
+                        <p class="text-sm font-semibold text-blue-800">
+                            Current Page: <span class="text-blue-600" id="current-page-display">Home</span>
+                        </p>
+                    </div>
+                </div>
+            `;
+            const display = document.getElementById('current-page-display');
+            if (display) display.textContent = getRoutePage().toUpperCase();
+        }
+
+
+        // --- APPLICATION START ---
+        window.onload = function() {
+            loadNotesFromLocal(); // Load data before routing
+            handleRoute();
+        };
+
+    </script>
+</head>
+<body class="bg-gray-100 min-h-screen p-4 flex flex-col items-center transition-colors duration-300">
+
+    <!-- Status Message Box (Fixed position for better mobile visibility) -->
+    <div id="message-box" class="hidden fixed top-4 left-1/2 -translate-x-1/2 z-50 w-11/12 max-w-md rounded-xl text-lg font-semibold shadow-2xl transition-all duration-300"></div>
+
+    <div class="app-container w-full max-w-4xl mx-auto flex flex-col items-center">
+
+        <!-- Header / Navigation Dropdown -->
+        <header class="w-full max-w-sm mb-8">
+            <h1 class="text-2xl font-bold text-center text-gray-800 mb-4">Action Hub</h1>
+            <div class="relative">
+                <!-- Native Select Dropdown for Navigation -->
+                <select
+                    id="action-select"
+                    onchange="navigate(this.value)"
+                    class="native-select w-full bg-primary-blue hover:bg-blue-600 text-white font-semibold py-3 px-6 pr-10 rounded-xl shadow-xl transition duration-150 ease-in-out text-lg focus:outline-none focus:ring-4 focus:ring-blue-300"
+                >
+                    <!-- Default Option -->
+                    <option value="" disabled selected>Navigate to a Feature...</option>
+
+                    <!-- Navigation Options -->
+                    <option value="home">🏠 Home Dashboard</option>
+                    <option value="notes">✍️ Notes (Local Storage)</option>
+                    <option value="settings">⚙️ App Utilities</option>
+                    <option value="about">ℹ️ About This App</option>
+
+                </select>
+
+                <!-- Custom Arrow -->
+                <div class="pointer-events-none absolute inset-y-0 right-0 flex items-center px-3 text-white">
+                    <svg class="fill-current h-5 w-5" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20"><path d="M9.293 12.95l.707.707L15.657 8l-1.414-1.414L10 10.828 5.757 6.586 4.343 8z"/></svg>
+                </div>
+            </div>
+        </header>
+
+        <!-- Dynamic Content Area -->
+        <main id="app-content" class="w-full"></main>
+    </div>
+</body>
+</html>
+
